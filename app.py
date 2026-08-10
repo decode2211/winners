@@ -2,10 +2,86 @@
 Hugging Face Space entry point for the Fraud Detection OpenEnv environment.
 Provides a simple web interface to interact with the environment.
 """
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 import gradio as gr
 from fraud_detection.envs.core_env import FraudEnv
 from fraud_detection.tasks.tasks import TASKS
 import json
+import numpy as np
+
+def _json_safe(obj):
+    """Recursively convert numpy types to native Python types."""
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating,)):
+        return float(obj)
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(i) for i in obj]
+    return obj
+
+# Create FastAPI app for OpenEnv compliance
+fastapi_app = FastAPI()
+
+# Global environment for API endpoints
+api_env = None
+
+class ResetResponse(BaseModel):
+    observation: dict
+    info: dict
+
+class StepRequest(BaseModel):
+    action: str
+
+class StepResponse(BaseModel):
+    observation: dict
+    reward: float
+    done: bool
+    truncated: bool
+    info: dict
+
+@fastapi_app.post("/reset")
+async def api_reset():
+    """OpenEnv-compliant reset endpoint"""
+    global api_env
+    api_env = FraudEnv()
+    obs, info = api_env.reset()
+    return JSONResponse(content={"observation": _json_safe(obs), "info": info})
+
+@fastapi_app.post("/step")
+async def api_step(request: StepRequest):
+    """OpenEnv-compliant step endpoint"""
+    global api_env
+    if api_env is None:
+        return JSONResponse(content={"error": "Environment not initialized. Call /reset first."}, status_code=400)
+    
+    obs, reward, done, truncated, info = api_env.step(request.action)
+    return JSONResponse(content={
+        "observation": _json_safe(obs),
+        "reward": float(reward),
+        "done": bool(done),
+        "truncated": bool(truncated),
+        "info": info
+    })
+
+@fastapi_app.get("/state")
+async def api_state():
+    """OpenEnv-compliant state endpoint"""
+    global api_env
+    if api_env is None:
+        return JSONResponse(content={"error": "Environment not initialized. Call /reset first."}, status_code=400)
+    
+    return JSONResponse(content=api_env.state())
+
+@fastapi_app.get("/")
+async def root():
+    """Health check endpoint"""
+    return JSONResponse(content={"status": "ok", "message": "Fraud Detection OpenEnv API"})
 
 
 def create_environment():
@@ -45,7 +121,7 @@ def step_environment(sql_query):
 def format_observation(obs):
     """Format observation for display."""
     if isinstance(obs, dict):
-        return json.dumps(obs, indent=2)
+        return json.dumps(_json_safe(obs), indent=2)
     return str(obs)
 
 
@@ -139,4 +215,9 @@ with gr.Blocks(title="Fraud Detection OpenEnv") as demo:
 
 # Launch the app
 if __name__ == "__main__":
-    demo.launch(server_name="0.0.0.0", server_port=7860)
+    # Mount Gradio on FastAPI
+    app = gr.mount_gradio_app(fastapi_app, demo, path="/gradio")
+    
+    # Run with uvicorn
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=7860)

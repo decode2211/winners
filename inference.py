@@ -59,7 +59,8 @@ def run_inference():
             
             obs_str = f"Task: {task.description}\\n"
             obs_str += f"SQL Result:\\n{obs['sql_result']}\\n"
-            obs_str += f"Fraud Signals: {obs['fraud_signals'].tolist()}\\n"
+            signals = obs['fraud_signals']
+            obs_str += f"Fraud Signals: {signals.tolist() if hasattr(signals, 'tolist') else signals}\\n"
             obs_str += f"Observation Step: {obs['step_count']}"
             
             messages.append({"role": "user", "content": obs_str})
@@ -99,4 +100,8 @@ def run_inference():
         print(f"[END]   total_reward={total_reward} steps={step_count} score={score}")
 
 if __name__ == "__main__":
-    run_inference()
+    try:
+        run_inference()
+    except Exception as e:
+        print(f"[ERROR] inference.py failed: {e}")
+        raise

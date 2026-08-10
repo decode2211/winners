@@ -5,3 +5,5 @@ numpy==2.2.4
 python-dotenv==1.1.1
 openenv==0.1.13
 gradio
+fastapi==0.117.1
+uvicorn[standard]==0.36.0

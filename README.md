@@ -1,92 +1,208 @@
 ---
-title: Fraud Detection
+title: Fraud Detection OpenEnv
 emoji: 🔍
 colorFrom: red
-colorTo: blue
+colorTo: yellow
 sdk: docker
+app_port: 7860
 pinned: false
 tags:
   - openenv
+  - reinforcement-learning
+  - fraud-detection
+  - gymnasium
+  - sql
 ---
 
-# Financial Fraud Detection Environment (OpenEnv)
+# 🔍 Financial Fraud Detection Environment (OpenEnv)
 
-## 📌 Project Overview
-This project provides a complete, compliant reinforcement learning environment for financial fraud detection based on the standard `gymnasium` API. It enables AI agents to interface with a simulated backend SQLite database containing `accounts` and `transactions`, aiming to detect fraudulent patterns through SQL querying. 
+An OpenEnv-compliant reinforcement learning environment for training AI agents to detect financial fraud through SQL-based investigation.
 
-The environment natively integrates dense reward shaping and strict constraints, seamlessly bringing standard algorithms into a real-world, constrained setup.
+## 🎯 What is this?
 
----
+This environment simulates a real-world fraud detection scenario where an AI agent must analyze a financial database to identify fraudulent transactions and suspicious account patterns. It's designed for:
+
+- Training reinforcement learning agents
+- Evaluating LLM reasoning capabilities
+- Testing SQL-based investigation strategies
+- Benchmarking fraud detection approaches
+
+## 🚀 Quick Start
+
+### Interactive Web Interface
+Use the Gradio interface to:
+1. Click **"Reset Environment"** to initialize
+2. Enter SQL queries to investigate the database
+3. View rewards and observations
+4. Grade your performance on tasks
+
+### Available Tables
+- **accounts**: Account information (account_id, name, balance, failed_logins, created_at)
+- **transactions**: Transaction records (transaction_id, source_account_id, dest_account_id, amount, type, timestamp)
+
+### Example Queries
+
+**EASY Task** - Find high-value transactions:
+```sql
+SELECT * FROM transactions 
+WHERE amount > 10000 
+AND timestamp >= DATE('now', '-30 days');
+```
+
+**MEDIUM Task** - Find suspicious accounts:
+```sql
+SELECT a.account_id, a.failed_logins, COUNT(t.transaction_id) as tx_count
+FROM accounts a
+JOIN transactions t ON a.account_id = t.source_account_id
+WHERE a.failed_logins > 3
+GROUP BY a.account_id
+HAVING COUNT(t.transaction_id) > 10;
+```
+
+**HARD Task** - Reconstruct fraud chain:
+```sql
+SELECT * FROM transactions 
+WHERE source_account_id IN ('A040', 'A041', 'A042', 'A043', 'A044')
+AND dest_account_id IN ('A041', 'A042', 'A043', 'A044', 'A045')
+ORDER BY timestamp;
+```
 
 ## 📂 Project Structure
 
-### Root Directory
-- **`inference.py`**: The main execution engine. Runs a Groq-powered LLM agent (`llama-3.1-8b-instant`) interacting with the Gym environment to solve fraud detection tasks. Outputs deterministic logs (`[START]`, `[STEP]`, `[END]`).
-- **`launch.py`**: Runner script that triggers `inference.py` and redirects output to `output.txt` for automated grading systems.
-- **`test.py`**: A lightweight test script to verify environment resetting and basic interactions.
-- **`openenv.yaml`**: Standardized environment definition outlining task metadata (difficulties, descriptions) and expected schema mapping.
-- **`Dockerfile`**: Docker configuration packaging the environment and dependencies on a lightweight Python base image.
-- **`requirements.txt`**: Standard dependencies list (`gymnasium`, `pydantic`, `openai`, `numpy`).
-- **`setup.py`**: Standard packaging script to install the `fraud_detection` package as a local module.
+```
+winners/
+├── app.py                          # Gradio + FastAPI entry point (HF Spaces)
+├── inference.py                    # LLM agent runner for evaluation
+├── launch.py                       # Wrapper for automated grading
+├── openenv.yaml                    # OpenEnv spec metadata
+├── Dockerfile                      # Container config
+├── requirements.txt                # Python dependencies
+├── setup.py / pyproject.toml       # Package config
+├── fraud_detection/
+│   ├── envs/
+│   │   ├── core_env.py             # gymnasium.Env subclass (FraudEnv)
+│   │   ├── engine.py               # SQL engine + reward logic (FraudEngine)
+│   │   └── models.py               # Pydantic models
+│   ├── tasks/
+│   │   └── tasks.py                # EASY / MEDIUM / HARD task graders
+│   └── db/
+│       ├── fraud.db                # Pre-seeded SQLite database
+│       └── seed.py                 # DB seeding script
+├── server/
+│   └── app.py                      # Standalone FastAPI server
+├── tests/                          # Test suite
+└── docs/
+    └── README_OVERVIEW.md
+```
 
-### Core Modules: `fraud_detection/`
-The main Python package exposing the environment logic, database mockups, and analytical tasks.
+## 📊 Environment Details
 
-#### `fraud_detection/envs/`
-- **`core_env.py`**: A `gymnasium.Env` subclass (`FraudEnv`) bridging API interactions. Manages textual SQL observation spaces, binary fraud signals, step-counts, and action processing. 
-- **`engine.py`**: The core data engine (`FraudEngine`) managing direct connections to SQLite. Handles dense reward shaping rules (penalizing destructive SQL, rewarding valid tables and finding fraud indicators).
+### Action Space
+- **Type**: Text (SQL queries)
+- **Constraints**: Max 500 characters, SELECT only
+- **Description**: Raw SQL SELECT queries targeting the SQLite database
 
-#### `fraud_detection/db/`
-- **`fraud.db`**: Pre-seeded local SQLite database mapping synthetic accounts and transactional ledgers.
-- **`seed.py`**: Script to dynamically regenerate or alter the initial database with seeded edge cases.
+### Observation Space
+- `sql_result`: Query results (string, max 1000 chars)
+- `fraud_signals`: Binary fraud indicators (array[10])
+- `step_count`: Current step number (0-50)
 
-#### `fraud_detection/tasks/`
-- **`tasks.py`**: Defines specific scenarios (`TASKS`) the model needs to solve, complete with grading criteria and prompt wrappers.
+### Reward Function
+Dense reward shaping with partial progress signals:
+- **+0.3**: Valid query accessing relevant tables
+- **+0.5**: Discovering new fraud markers (accounts A005, A010, A045)
+- **+1.0**: Task completion bonus
+- **-0.2**: Repeated queries (inefficiency penalty)
+- **-0.4**: Destructive operations (DROP, DELETE, TRUNCATE)
+- **Bounded**: All rewards clipped to [-1.0, 1.0]
 
-#### Empty Directories
-- **`docs/`**: Contains project documentation. See [`docs/README_OVERVIEW.md`](docs/README_OVERVIEW.md) for a summary of all README files across the project.
-- **`tests/`**: Reserved for expanded CI/CD unit testing.
+## 📈 Tasks
 
----
+| Task | Difficulty | Description | Expected Score |
+|------|-----------|-------------|----------------|
+| EASY | ⭐ | Find all transactions above $10,000 in the last 30 days | 0.85-0.95 |
+| MEDIUM | ⭐⭐ | Identify accounts with >3 failed logins AND a transaction spike | 0.60-0.75 |
+| HARD | ⭐⭐⭐ | Reconstruct a money laundering chain across 5+ transfer hops | 0.40-0.60 |
 
-## 🛠️ Getting Started
+## 🔧 Programmatic Usage
 
-### 1. Installation
-Clone the repository and install dependencies in an editable mode:
+```python
+from fraud_detection.envs.core_env import FraudEnv
+
+# Create environment
+env = FraudEnv()
+obs, info = env.reset()
+
+# Execute a query
+obs, reward, done, truncated, info = env.step(
+    "SELECT * FROM accounts WHERE failed_logins > 3;"
+)
+
+print(f"Reward: {reward}")
+print(f"Result: {obs['sql_result']}")
+
+# Grade performance
+from fraud_detection.tasks.tasks import TASKS
+for task in TASKS:
+    score = task.grader(env.state())
+    print(f"{task.name}: {score:.2f}")
+```
+
+## 📦 Local Installation
 
 ```bash
-git clone <your-repo-url>
-cd openenv-project
+# Clone the repository
+git clone https://github.com/decode2211/winners
+cd winners
+
+# Install dependencies
 pip install -r requirements.txt
 pip install -e .
+
+# Run the Gradio interface
+python app.py
 ```
 
-### 2. Running Inference
-The agent interacts with the Gym environment using standard completion models (configurable via environment variables `API_BASE_URL`, `MODEL_NAME`, `GROQ_API_KEY`, or `HF_TOKEN`).
+## 🐳 Docker
 
 ```bash
-python inference.py
+# Build the image
+docker build -t fraud-detection .
+
+# Run the container
+docker run -p 7860:7860 fraud-detection
 ```
 
-Or run via the provided launch wrapper for direct execution and logging:
-```bash
-python launch.py
-```
+Then open http://localhost:7860
 
-### 3. Docker Support
-To run in an isolated environment simulating cloud testing:
+## 🎓 OpenEnv Compliance
 
-```bash
-docker build -t openenv-fraud .
-docker run --rm openenv-fraud
-```
+This environment fully implements the OpenEnv specification:
+- ✅ Typed Pydantic models (Observation, Action, Reward)
+- ✅ Standard gymnasium.Env interface
+- ✅ `step()`, `reset()`, `state()` methods
+- ✅ `openenv.yaml` metadata file
+- ✅ Programmatic graders with 0.0-1.0 scores
+- ✅ Validated with `openenv validate`
+
+## 🏆 Competition Features
+
+- **Real-world utility**: Models actual fraud detection workflows
+- **Progressive difficulty**: Three well-defined tasks
+- **Dense rewards**: Partial progress signals guide learning
+- **Deterministic grading**: Reproducible evaluation
+- **Production-ready**: Docker, tests, comprehensive docs
+
+## 🔗 Links
+
+- [GitHub Repository](https://github.com/decode2211/winners)
+- [OpenEnv Specification](https://github.com/openenv/openenv)
+- [Gymnasium Documentation](https://gymnasium.farama.org/)
+
+## 📄 License
+
+MIT License
 
 ---
 
-## 👥 Team & Roles
-
-| Name | Role | Responsibilities |
-| :--- | :--- | :--- |
-| **@Teammate1** | **The Architect** | API Integration, `gym.Env` implementation, Observation/Action space definitions. |
-| **@Teammate2** | **The Engine Room** | Core simulation logic, `fraud.db` integration, physics/math transitions. |
-| **@Teammate3** | **The Validator** | Reward function design, Groq LLM integration, baseline agent testing via `inference.py`. |
+Built for the OpenEnv competition. Trains AI agents to detect financial fraud through SQL-based investigation of transaction patterns and account behaviors.
